@@ -1,0 +1,385 @@
+---
+title: "Clip Editor Tauri Commands Reference"
+sidebarTitle: "Editor Commands"
+description: "Reference for Flashback's Tauri commands for clip editing: audio preparation, segment management, frame extraction, thumbnail generation, and export."
+---
+
+Flashback's non-destructive clip editor is backed by a set of Tauri commands that handle the heavy lifting on the Rust side — demuxing, waveform extraction, frame-level seeking, re-encoding, and progress reporting — while the SvelteKit frontend (`src/lib/editor.svelte.ts`) drives the interaction model. Every original clip is left untouched; exported clips are written to a separate `Clips-Edit` directory. This page documents all editor commands, the shared type definitions they use, and working TypeScript examples drawn from the real frontend code.
+
+<Info>
+  All editor commands that call into Media Foundation are **Windows-only**. On other platforms they return an error string. `load_clip_edit` / `save_clip_edit` and `edit_dest` are platform-independent.
+</Info>
+
+---
+
+## Shared Types
+
+The following types are used across multiple editor commands. They are defined in `src-tauri/src/editor.rs` and serialised as JSON.
+
+### `ClipEdit`
+
+The complete state of a non-destructive edit. Persisted to an `edits.json` index in the app-data directory (never as a sidecar next to the clip) so it survives file renames.
+
+<ResponseField name="ClipEdit" type="object">
+  <Expandable title="ClipEdit fields">
+    <ResponseField name="segments" type="Segment[]" required>
+      Ordered list of timeline segments. Each segment represents a contiguous source range that will be included in the export. Segments are concatenated without gaps; `pos_ms`, `bound_start_ms`, `bound_end_ms`, and `disabled` are editor-state fields used by the UI but ignored by the export engine.
+    </ResponseField>
+    <ResponseField name="mixer" type="MixerState" required>
+      Audio mixer settings applied at export time.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### `Segment`
+
+A single kept range of source video.
+
+<ResponseField name="Segment" type="object">
+  <Expandable title="Segment fields">
+    <ResponseField name="start_ms" type="number" required>
+      Start of the kept source range, in milliseconds.
+    </ResponseField>
+    <ResponseField name="end_ms" type="number" required>
+      End of the kept source range, in milliseconds.
+    </ResponseField>
+    <ResponseField name="pos_ms" type="number | null">
+      Position of this segment's left edge on the editor timeline, in milliseconds. Persisted for UI state restoration; not used by the exporter.
+    </ResponseField>
+    <ResponseField name="bound_start_ms" type="number | null">
+      Minimum allowed `start_ms` — the source boundary of this segment. The trim handle cannot move past this point.
+    </ResponseField>
+    <ResponseField name="bound_end_ms" type="number | null">
+      Maximum allowed `end_ms` — the source boundary of this segment.
+    </ResponseField>
+    <ResponseField name="disabled" type="boolean | null">
+      When `true` the segment is visible on the timeline but excluded from export and playback. Defaults to `false`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### `MixerState`
+
+Per-track volume and mute settings applied during export. Defaults to `sys_vol: 1.0, sys_muted: false, mic_vol: 1.0, mic_muted: false`.
+
+<ResponseField name="MixerState" type="object">
+  <Expandable title="MixerState fields">
+    <ResponseField name="sys_vol" type="number" required>
+      System audio gain (0.0–1.0+). Values above 1.0 are allowed; a soft-clip algorithm prevents harsh distortion on peaks.
+    </ResponseField>
+    <ResponseField name="sys_muted" type="boolean" required>
+      Mutes the system audio track entirely when `true`.
+    </ResponseField>
+    <ResponseField name="mic_vol" type="number" required>
+      Microphone gain (0.0–1.0+).
+    </ResponseField>
+    <ResponseField name="mic_muted" type="boolean" required>
+      Mutes the microphone track entirely when `true`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+## Audio Preparation
+
+### `prepare_clip_audio`
+
+Extracts audio tracks from an MP4 clip and writes them as WAV files to the app-data `audio/` directory. Also computes reduced-resolution peak arrays for waveform display in the editor timeline. Extraction is cached: if WAV files already exist for the clip they are reused, making subsequent opens instantaneous.
+
+Clips recorded with a microphone contain two AAC audio streams (system loopback on stream 1, microphone on stream 0). Single-stream clips return `null` path fields and only populate `mix_peaks`.
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `Result<ClipAudio, string>`
+
+<ResponseField name="ClipAudio" type="object">
+  <Expandable title="ClipAudio fields">
+    <ResponseField name="system" type="string | null">
+      Absolute path to the extracted system-audio WAV file, or `null` for single-track clips.
+    </ResponseField>
+    <ResponseField name="mic" type="string | null">
+      Absolute path to the extracted microphone WAV file, or `null` for single-track clips.
+    </ResponseField>
+    <ResponseField name="sys_peaks" type="number[] | null">
+      Array of 1,600 normalised peak values (0.0–1.0) representing the system-audio waveform envelope. `null` for single-track clips.
+    </ResponseField>
+    <ResponseField name="mic_peaks" type="number[] | null">
+      Microphone waveform peaks, same format. `null` for single-track clips.
+    </ResponseField>
+    <ResponseField name="mix_peaks" type="number[] | null">
+      Mixed/single-track waveform peaks. Populated for clips with only one audio stream; `null` for dual-track clips.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```typescript
+import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+
+const audio = await invoke<ClipAudio>('prepare_clip_audio', { path: clip.path });
+
+// Wire WAV files into <audio> elements for the timeline scrubber
+const sysAudioSrc = audio.system ? convertFileSrc(audio.system) : null;
+const micAudioSrc = audio.mic    ? convertFileSrc(audio.mic)    : null;
+```
+
+---
+
+## Edit Persistence
+
+### `load_clip_edit`
+
+Loads the persisted `ClipEdit` for a clip from the app-data edit index. If no edit exists for this path a default is returned (empty segments, default mixer). Transparently migrates legacy per-clip `.edit.json` sidecar files to the central index on first access.
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `Result<ClipEdit, string>`
+
+```typescript
+const edit = await invoke<ClipEdit>('load_clip_edit', { path: clip.path });
+console.log('Segments:', edit.segments.length);
+console.log('System volume:', edit.mixer.sys_vol);
+```
+
+---
+
+### `save_clip_edit`
+
+Persists a `ClipEdit` for a clip to the central edit index. The original MP4 is never modified. Flashback calls this automatically after a short debounce whenever the user makes a change in the editor.
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip — used as the index key.
+</ParamField>
+<ParamField body="edit" type="ClipEdit" required>
+  The complete current edit state to persist.
+</ParamField>
+
+**Returns** `Result<void, string>`
+
+```typescript
+await invoke<void>('save_clip_edit', {
+  path: clip.path,
+  edit: {
+    segments: [
+      { start_ms: 0, end_ms: 15000, pos_ms: 0,
+        bound_start_ms: 0, bound_end_ms: 15000, disabled: false }
+    ],
+    mixer: { sys_vol: 1.0, sys_muted: false, mic_vol: 0.8, mic_muted: false }
+  }
+});
+```
+
+---
+
+## Frame & Timing Information
+
+### `keyframe_times`
+
+Returns the presentation timestamp of every H.264 IDR (keyframe) in the clip, in milliseconds, in ascending order. Use this list to snap the trim handle to the nearest keyframe, which allows exact cuts without re-encoding in seek-based workflows.
+
+<Warning>
+  Flashback's exporter re-encodes the entire clip through a single hardware encoder pass, so you do not need to snap to keyframes to avoid quality loss. `keyframe_times` is primarily useful for the UI: positioning seek handles near an IDR avoids the black-frame artefact that occurs when the decoder starts from a P-frame.
+</Warning>
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `Result<number[], string>` — array of keyframe timestamps in milliseconds.
+
+```typescript
+const keyframes = await invoke<number[]>('keyframe_times', { path: clip.path });
+// Snap to the closest keyframe at or before a given time
+const snap = (t: number) => [...keyframes].reverse().find(k => k <= t) ?? 0;
+```
+
+---
+
+### `frame_times`
+
+Returns the presentation timestamp of every video frame in the clip, in milliseconds. Because Flashback uses WGC (which delivers frames only when screen content changes), clips are variable frame rate. This list lets the editor advance or rewind exactly one frame at a time regardless of the actual cadence.
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `Result<number[], string>` — array of all frame timestamps in milliseconds, sorted ascending.
+
+```typescript
+const frames = await invoke<number[]>('frame_times', { path: clip.path });
+// Step one frame forward from current position
+const nextFrame = (t: number) => frames.find(f => f > t) ?? t;
+```
+
+---
+
+### `clip_fps`
+
+Returns the nominal frame rate of the clip as stored in its Media Foundation media type. This is the rate declared at capture time (e.g. 60), not the actual delivered rate (which is variable with WGC).
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `Result<number, string>` — detected frame rate as an integer.
+
+```typescript
+const fps = await invoke<number>('clip_fps', { path: clip.path });
+```
+
+---
+
+## Thumbnails & Frames
+
+### `clip_thumbnail`
+
+Returns the path to a cached JPEG thumbnail for the clip (generated from frame 0). The thumbnail is written to the app-data `thumbs/` directory the first time it is requested; subsequent calls return instantly from cache.
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `Result<string, string>` — absolute path to the cached JPEG file.
+
+```typescript
+import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+
+const thumbPath = await invoke<string>('clip_thumbnail', { path: clip.path });
+imgEl.src = convertFileSrc(thumbPath);
+```
+
+<Tip>
+  Use `convertFileSrc` from `@tauri-apps/api/core` to convert the returned filesystem path to an asset-protocol URL that the WebView can load. Direct `file://` URLs are blocked by Tauri's asset scope.
+</Tip>
+
+---
+
+### `capture_frame`
+
+Extracts a single video frame at a specific timestamp and saves it as a PNG to the `Screenshots` directory (`Videos\Flashback\Screenshots`). The filename encodes the clip stem and timestamp (e.g. `myclip_4200.png`).
+
+<ParamField body="path" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+<ParamField body="time_ms" type="number" required>
+  Timestamp of the frame to extract, in milliseconds.
+</ParamField>
+
+**Returns** `Result<string, string>` — absolute path of the saved PNG file.
+
+```typescript
+const framePath = await invoke<string>('capture_frame', {
+  path: clip.path,
+  timeMs: 4200.0
+});
+console.log('Frame saved to:', framePath);
+```
+
+---
+
+## Export
+
+### `edit_dest`
+
+Computes the destination path for an exported clip without writing anything. Exported clips always go to the dedicated `Clips-Edit` subdirectory (`Videos\Flashback\Clips-Edit`) so they are kept separate from originals but still appear in the library. The output filename is `<stem>_edit.mp4`.
+
+<ParamField body="src" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+
+**Returns** `string` — the absolute destination path.
+
+```typescript
+const dst = await invoke<string>('edit_dest', { src: clip.path });
+console.log('Will export to:', dst);
+```
+
+---
+
+### `export_clip`
+
+Re-encodes the clip according to the provided `ClipEdit`, writing the result to `dst`. Each enabled segment is decoded, re-timed, and written through a single H.264 hardware encoder pass (software fallback if no GPU encoder is available). Audio is either remixed (system + mic with mixer volumes) or passed through with gain applied.
+
+This is an async command that runs on a blocking thread. While running it emits **`export-progress`** events on the Tauri event bus so the UI can show a progress bar.
+
+<ParamField body="src" type="string" required>
+  Absolute path to the source MP4 clip.
+</ParamField>
+<ParamField body="dst" type="string" required>
+  Absolute path for the output file. Use `edit_dest` to compute the canonical destination.
+</ParamField>
+<ParamField body="edit" type="ClipEdit" required>
+  The edit to apply. Disabled segments are automatically excluded.
+</ParamField>
+
+**Returns** `Result<void, string>` — resolves when the export is complete and the MP4 has been finalised.
+
+#### `export-progress` event
+
+While `export_clip` is running the backend emits progress updates via the Tauri event bus.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `payload` | `number` | Export progress from `0.0` to `1.0`. The final `1.0` event is emitted after `Finalize()` completes. |
+
+```typescript
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+// Listen for progress updates
+const unlisten = await listen<number>('export-progress', (event) => {
+  progressBar.value = event.payload; // 0.0 – 1.0
+});
+
+try {
+  const dst = await invoke<string>('edit_dest', { src: clip.path });
+  await invoke<void>('export_clip', {
+    src: clip.path,
+    dst,
+    edit: {
+      segments: [
+        { start_ms: 5000, end_ms: 45000,
+          pos_ms: 0, bound_start_ms: 5000, bound_end_ms: 45000,
+          disabled: false }
+      ],
+      mixer: { sys_vol: 1.0, sys_muted: false, mic_vol: 0.8, mic_muted: false }
+    }
+  });
+  console.log('Export complete:', dst);
+} finally {
+  unlisten();
+}
+```
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Clip Editor" href="features/clip-editor">
+    User-facing guide to the non-destructive clip editor.
+  </Card>
+  <Card title="Audio Pipeline" href="reference/audio-pipeline">
+    How system loopback and mic tracks are structured in the MP4.
+  </Card>
+  <Card title="Capture Pipeline" href="reference/capture-pipeline">
+    How clips are produced by the capture engine.
+  </Card>
+  <Card title="Library Commands" href="reference/commands-library">
+    Commands for listing and managing clips.
+  </Card>
+  <Card title="Capture Commands" href="reference/commands-capture">
+    Commands for starting and stopping recordings.
+  </Card>
+  <Card title="Architecture" href="reference/architecture">
+    High-level overview of the Flashback Tauri architecture.
+  </Card>
+</CardGroup>

@@ -1,0 +1,98 @@
+---
+title: "Capture Settings: Resolution, FPS, and Quality"
+sidebarTitle: "Capture Settings"
+description: "Configure Flashback's video capture quality including output resolution, frame rate, quality preset, and microphone input. All settings apply to both recording and replay."
+---
+
+Flashback gives you precise control over how your gameplay footage is captured. Every option you configure — resolution, frame rate, quality preset, microphone — applies equally to both manual recordings and the instant replay buffer, so you never need to tune them separately. Settings are stored in `localStorage` and take effect immediately the next time a recording or replay session starts.
+
+## Opening Capture Settings
+
+Navigate to **Settings → Capture** from the Flashback sidebar. All capture options are grouped in that panel.
+
+## Resolution
+
+The resolution setting controls the **output height** of the recorded video. Flashback always captures at your monitor's native resolution using Windows Graphics Capture (WGC) and then downscales to the target height during encoding — it never upscales. If your monitor runs at 1080p and you choose 1440p, the output will be capped at 1080p.
+
+| Option | Output height | Notes |
+|--------|--------------|-------|
+| 480p   | 480 px       | Smallest files; suited for very long recordings |
+| 720p   | 720 px       | Good balance for streaming or sharing |
+| **1080p** | **1080 px** | **Default — full HD, recommended for most setups** |
+| 1440p  | 1440 px      | Requires a 1440p or 4K monitor to take effect |
+| 2160p  | 2160 px      | Maximum quality; very large files |
+
+<Note>
+Aspect ratio is always preserved during downscaling. For a 16:9 1080p monitor, choosing 720p produces a 1280×720 video.
+</Note>
+
+## Frame Rate
+
+Frame rate (FPS) controls how many video frames are recorded each second. Higher FPS captures smoother motion but increases file size proportionally, since bitrate scales with FPS in Flashback's encoding formula.
+
+| Option | Use case |
+|--------|----------|
+| 20 fps | Long background recording where motion fidelity is less important |
+| 30 fps | Standard cinematic feel; noticeably smaller files than 60 fps |
+| **60 fps** | **Default — smooth gameplay, ideal for most titles** |
+| 120 fps | High-refresh-rate gaming; doubles the file size versus 60 fps |
+| 240 fps | Maximum; for competitive shooters or slow-motion analysis |
+
+<Tip>
+Capturing at 120 or 240 fps only benefits you if your game and monitor actually run at those rates. At 60 Hz you will record duplicate frames and get no quality improvement.
+</Tip>
+
+## Quality Presets
+
+Quality controls the **bits-per-pixel-per-frame factor** used to compute the video bitrate. The actual bitrate formula is:
+
+```
+bitrate = width × height × fps × qualityFactor   (minimum 1 Mbps)
+```
+
+The table below shows approximate bitrates at 1080p60, which is the most common configuration.
+
+| Preset | Quality key | Factor | Approx. bitrate @ 1080p60 |
+|--------|-------------|--------|---------------------------|
+| Low    | `low`       | 0.15   | ~19 Mbps |
+| Medium | `normal`    | 0.27   | ~34 Mbps |
+| **High** | **`high`** | **0.40** | **~50 Mbps — Default** |
+| Very High | `veryhigh` | 0.72 | ~90 Mbps |
+| Ultra  | `ultra`     | 1.05   | ~130 Mbps |
+
+<Info>
+Bitrate scales automatically with your resolution and FPS choices. Selecting Very High at 720p30 uses far less space than Very High at 1080p60.
+</Info>
+
+<Warning>
+Ultra quality at 4K60 can exceed 500 Mbps. Make sure your storage drive has sufficient write speed (a fast NVMe SSD is recommended) before using Ultra above 1080p.
+</Warning>
+
+## Microphone
+
+Flashback can mix a microphone track directly into the clip. This is useful for commentary, voice chat, or any audio you want permanently embedded alongside the game footage.
+
+- **Mic toggle** — enables or disables microphone capture entirely.
+- **Device selection** — when enabled, a dropdown lists all audio input devices detected by the system (populated via `list_audio_inputs()`). Choose the device you want to record.
+
+<Note>
+Microphone audio is mixed into the clip at capture time. There is no separate mic track in the exported file.
+</Note>
+
+## Replay Buffer
+
+The replay buffer runs continuously in the background, keeping the last N seconds of gameplay ready to save on demand.
+
+- **Enable toggle** — turns the background replay buffer on or off.
+- **Buffer duration** — how many seconds of footage are retained. Options: 30 s, 1 min, 2 min, 3 min, 5 min, 10 min, 15 min. Default is 1 minute.
+
+When you press the **Save Replay** hotkey (default `Alt+F8`), Flashback flushes the buffer to a clip file. See [Instant Replay](/features/instant-replay) for the full workflow.
+
+<CardGroup cols={2}>
+  <Card title="Instant Replay" href="features/instant-replay">
+    Learn how to save the last moments of gameplay using the replay buffer.
+  </Card>
+  <Card title="Hotkeys" href="configuration/hotkeys">
+    Configure the global shortcuts for saving replays and starting recordings.
+  </Card>
+</CardGroup>

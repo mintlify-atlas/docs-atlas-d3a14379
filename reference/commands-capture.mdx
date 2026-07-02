@@ -1,0 +1,502 @@
+---
+title: "Capture and Replay Tauri Commands Reference"
+sidebarTitle: "Capture Commands"
+description: "Reference for Flashback's Tauri commands for video capture, instant replay, monitor/audio enumeration, game detection, and encoder configuration."
+---
+
+Flashback exposes its capture subsystem to the SvelteKit frontend through a set of Tauri commands registered in `src-tauri/src/lib.rs`. All capture work runs on dedicated background threads using Windows Graphics Capture (WGC) and Media Foundation — the frontend simply calls `invoke()` to start, stop, and query these pipelines. This page documents every capture-related command, the shapes of the data they return, and shows working TypeScript examples for the most common patterns.
+
+<Info>
+  All capture and replay commands are **Windows-only**. On non-Windows platforms the commands resolve immediately: `list_monitors` and `list_audio_inputs` return empty arrays, `start_capture` and `start_replay` return an error string, and `stop_capture` / `save_replay` return `null`.
+</Info>
+
+---
+
+## Monitors & Audio
+
+### `list_monitors`
+
+Returns metadata for every display currently attached to the system, including a base64-encoded thumbnail of its current content. Use this list to populate the capture-target picker.
+
+**Returns** `MonitorInfo[]`
+
+<ResponseField name="MonitorInfo" type="object">
+  <Expandable title="MonitorInfo fields">
+    <ResponseField name="id" type="string" required>
+      Opaque identifier for the monitor. Pass this value as `target` to `start_capture` or `start_replay` to capture that display.
+    </ResponseField>
+    <ResponseField name="label" type="string" required>
+      Human-readable display name sourced from Windows (e.g. `"\\.\DISPLAY1"`).
+    </ResponseField>
+    <ResponseField name="width" type="number" required>
+      Native horizontal resolution in pixels.
+    </ResponseField>
+    <ResponseField name="height" type="number" required>
+      Native vertical resolution in pixels.
+    </ResponseField>
+    <ResponseField name="primary" type="boolean" required>
+      `true` if this is the system's primary display.
+    </ResponseField>
+    <ResponseField name="thumb" type="string | null">
+      Base64-encoded JPEG data URL of a small screenshot taken at enumeration time, or `null` if the screenshot could not be taken.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```typescript
+import { invoke } from '@tauri-apps/api/core';
+
+const monitors = await invoke<MonitorInfo[]>('list_monitors');
+const primary = monitors.find(m => m.primary);
+console.log('Primary monitor:', primary?.label, primary?.width, 'x', primary?.height);
+```
+
+---
+
+### `list_audio_inputs`
+
+Returns all audio capture (microphone) devices registered with Windows. Device enumeration is performed via WinRT `DeviceInformation` and does **not** require the microphone privacy permission.
+
+**Returns** `AudioInput[]`
+
+<ResponseField name="AudioInput" type="object">
+  <Expandable title="AudioInput fields">
+    <ResponseField name="id" type="string" required>
+      Opaque device identifier returned by WinRT. Pass this as `mic_device` to `start_capture` or `start_replay`.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Friendly device name suitable for display in the UI (e.g. `"Headset Microphone (Realtek(R) Audio)"`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```typescript
+const inputs = await invoke<AudioInput[]>('list_audio_inputs');
+inputs.forEach(d => console.log(d.id, d.name));
+```
+
+---
+
+## Recording
+
+### `start_capture`
+
+Starts a manual recording session. Flashback opens a WGC capture session on the requested target, builds a Media Foundation `IMFSinkWriter` pipeline with an H.264 hardware encoder (NVENC / AMF / Quick Sync, with software fallback), and begins writing an MP4 file to the configured clips directory. The command returns as soon as the pipeline is confirmed ready; if the encoder or WGC session fails to open the promise rejects with an error string.
+
+<Note>
+  Only one recording or replay session can be active at a time. Calling `start_capture` while already recording is a no-op (returns `Ok(())`). Stop the current session with `stop_capture` before starting a new one.
+</Note>
+
+<ParamField body="target" type="string" required>
+  The capture target. Pass a `MonitorInfo.id` value from `list_monitors` to capture a specific display, or `"window"` to capture the active game window detected by the overlay (used internally; prefer monitor IDs from user-facing UI).
+</ParamField>
+<ParamField body="fps" type="number" required>
+  Target frame rate. Clamped internally to a safe range (e.g. 1–240). Typical values: `30`, `60`.
+</ParamField>
+<ParamField body="quality" type="string" required>
+  Bitrate quality preset. Accepted values: `"low"`, `"medium"`, `"high"`, `"ultra"`. Controls a bitrate multiplier applied on top of the `bitrate` parameter.
+</ParamField>
+<ParamField body="resolution" type="number" required>
+  Output vertical resolution in pixels (e.g. `720`, `1080`, `1440`). The capture always happens at native resolution; the encoder downscales to this target using the GPU video processor.
+</ParamField>
+<ParamField body="bitrate" type="number" required>
+  Base target video bitrate in bits per second (e.g. `50_000_000` for 50 Mbps). The `quality` multiplier is applied on top of this value.
+</ParamField>
+<ParamField body="mic" type="boolean" required>
+  Whether to capture a microphone track alongside the system audio loopback.
+</ParamField>
+<ParamField body="mic_device" type="string" required>
+  The `AudioInput.id` of the microphone to capture. Pass an empty string when `mic` is `false`.
+</ParamField>
+
+**Returns** `Result<void, string>` — resolves when the pipeline is ready; rejects with a human-readable error message on failure.
+
+```typescript
+import { invoke } from '@tauri-apps/api/core';
+
+await invoke<void>('start_capture', {
+  target: 'monitor:primary',   // from list_monitors()
+  fps: 60,
+  quality: 'high',
+  resolution: 1080,
+  bitrate: 50_000_000,
+  mic: true,
+  micDevice: '{0.0.1.00000000}.{...}' // from list_audio_inputs()
+});
+```
+
+---
+
+### `stop_capture`
+
+Signals the capture pipeline to stop, flushes and finalises the MP4 muxer, and returns the path of the saved file. Call this to end a recording started with `start_capture`.
+
+**Returns** `string | null` — the absolute Windows path of the saved MP4, or `null` if no recording was active or if the muxer could not be finalised.
+
+```typescript
+const path = await invoke<string | null>('stop_capture');
+if (path) {
+  console.log('Saved to:', path);
+}
+```
+
+---
+
+### `capture_status`
+
+Returns a snapshot of the currently active recording pipeline. Poll this (e.g. every second) to update a live recording indicator.
+
+**Returns** `CaptureStatus`
+
+<ResponseField name="CaptureStatus" type="object">
+  <Expandable title="CaptureStatus fields">
+    <ResponseField name="running" type="boolean" required>
+      `true` while a `start_capture` session is active.
+    </ResponseField>
+    <ResponseField name="frames" type="number" required>
+      Total number of frames delivered to the encoder since the session started.
+    </ResponseField>
+    <ResponseField name="width" type="number" required>
+      Capture width of the most recently processed frame, in pixels.
+    </ResponseField>
+    <ResponseField name="height" type="number" required>
+      Capture height of the most recently processed frame, in pixels.
+    </ResponseField>
+    <ResponseField name="seconds" type="number" required>
+      Wall-clock elapsed time since `start_capture`, in seconds.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```typescript
+const status = await invoke<CaptureStatus>('capture_status');
+if (status.running) {
+  console.log(`Recording for ${status.seconds.toFixed(1)}s — ${status.frames} frames`);
+}
+```
+
+---
+
+## Instant Replay
+
+### `start_replay`
+
+Starts a continuous background encoding loop that keeps the last `seconds` seconds of gameplay in an in-memory ring buffer. Frames are encoded to H.264 in real time so that saving a replay requires only a fast mux — no re-encoding. The function returns once the WGC session and encoder pipeline are confirmed ready.
+
+<Note>
+  In **window mode** (`target: "window"`) the replay arms itself even if the game is not yet running or is minimised. It will reconnect automatically when the game window becomes capturable. In **monitor mode** a startup error is fatal.
+</Note>
+
+<ParamField body="target" type="string" required>
+  Capture target — a `MonitorInfo.id` or `"window"` for game-window mode.
+</ParamField>
+<ParamField body="seconds" type="number" required>
+  Size of the replay ring buffer in seconds (e.g. `30`, `60`, `120`).
+</ParamField>
+<ParamField body="fps" type="number" required>
+  Encoding frame rate for the replay buffer.
+</ParamField>
+<ParamField body="quality" type="string" required>
+  Bitrate quality preset (`"low"`, `"medium"`, `"high"`, `"ultra"`).
+</ParamField>
+<ParamField body="resolution" type="number" required>
+  Output vertical resolution in pixels.
+</ParamField>
+<ParamField body="bitrate" type="number" required>
+  Base target video bitrate in bits per second.
+</ParamField>
+<ParamField body="mic" type="boolean" required>
+  Whether to include a microphone track in the replay.
+</ParamField>
+<ParamField body="mic_device" type="string" required>
+  `AudioInput.id` of the microphone, or an empty string if `mic` is `false`.
+</ParamField>
+
+**Returns** `Result<void, string>`
+
+```typescript
+await invoke<void>('start_replay', {
+  target: monitors[0].id,
+  seconds: 30,
+  fps: 60,
+  quality: 'high',
+  resolution: 1080,
+  bitrate: 50_000_000,
+  mic: false,
+  micDevice: ''
+});
+```
+
+---
+
+### `stop_replay`
+
+Tears down the replay pipeline and discards the ring buffer. Any unsaved replay data is lost.
+
+**Returns** `void`
+
+```typescript
+await invoke<void>('stop_replay');
+```
+
+---
+
+### `save_replay`
+
+Muxes the current ring buffer contents into an MP4 file, starting from the most recent keyframe at the beginning of the buffer window. This operation is fast (no re-encoding) and runs on a dedicated MTA thread so it does not block the UI.
+
+<Warning>
+  Returns `null` (without saving a file) if the buffer contains no keyframe yet. This can happen if `save_replay` is called within the first GOP interval (roughly 2 seconds) of starting the replay. Check the return value before assuming a file was saved.
+</Warning>
+
+<ParamField body="source" type="string" required>
+  The game or capture source name (e.g. the value from `detect_game().name`). This string is embedded into the MP4 as metadata so the clip appears under the correct game label in the library. Pass an empty string to omit the metadata.
+</ParamField>
+
+**Returns** `string | null` — absolute path of the saved MP4, or `null` on failure.
+
+```typescript
+const game = await invoke<DetectedGame | null>('detect_game');
+const path = await invoke<string | null>('save_replay', {
+  source: game?.name ?? ''
+});
+if (path) {
+  console.log('Replay saved to', path);
+}
+```
+
+---
+
+### `replay_active`
+
+Returns whether the instant-replay pipeline is currently running.
+
+**Returns** `boolean`
+
+```typescript
+const active = await invoke<boolean>('replay_active');
+```
+
+---
+
+## Game Detection
+
+### `detect_game`
+
+Checks whether a known game is currently the foreground application. Detection uses a combination of window title matching and Steam AppID resolution.
+
+**Returns** `DetectedGame | null`
+
+<ResponseField name="DetectedGame" type="object">
+  <Expandable title="DetectedGame fields">
+    <ResponseField name="name" type="string" required>
+      Canonical game name (e.g. `"VALORANT"`).
+    </ResponseField>
+    <ResponseField name="steam_appid" type="number | null">
+      Steam AppID if the game was identified as a Steam title, otherwise `null`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```typescript
+const game = await invoke<DetectedGame | null>('detect_game');
+if (game) {
+  console.log('Playing:', game.name, game.steam_appid ?? '(non-Steam)');
+}
+```
+
+---
+
+### `get_seen_games`
+
+Returns the list of all games that Flashback has detected at least once, sorted by most-recently-seen. Useful for building game-history pickers.
+
+**Returns** `SeenGame[]`
+
+<ResponseField name="SeenGame" type="object">
+  <Expandable title="SeenGame fields">
+    <ResponseField name="name" type="string" required>
+      Canonical game name.
+    </ResponseField>
+    <ResponseField name="steam_appid" type="number | null">
+      Steam AppID if known.
+    </ResponseField>
+    <ResponseField name="last_seen" type="number" required>
+      Unix timestamp (seconds) of the last detection.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```typescript
+const games = await invoke<SeenGame[]>('get_seen_games');
+```
+
+---
+
+### `get_disabled_games`
+
+Returns the list of game names for which automatic game detection has been disabled by the user.
+
+**Returns** `string[]`
+
+```typescript
+const disabled = await invoke<string[]>('get_disabled_games');
+```
+
+---
+
+### `set_disabled_games`
+
+Persists a new list of game names for which automatic detection should be suppressed. Replace the entire list on each call.
+
+<ParamField body="games" type="string[]" required>
+  Array of canonical game names to disable. Pass an empty array to re-enable detection for all games.
+</ParamField>
+
+**Returns** `Result<void, string>`
+
+```typescript
+await invoke<void>('set_disabled_games', { games: ['Minecraft'] });
+```
+
+---
+
+## Artwork
+
+Flashback fetches game artwork from Steam's CDN and caches it locally. Both commands return a base64-encoded data URL that can be set directly as an `<img src>`.
+
+### `game_hero`
+
+Returns the hero / banner image for a game (the wide banner used on Steam store pages and in the Flashback library header).
+
+<ParamField body="name" type="string" required>
+  Canonical game name.
+</ParamField>
+<ParamField body="steam_appid" type="number | null" required>
+  Steam AppID, or `null` for non-Steam games.
+</ParamField>
+
+**Returns** `string | null` — base64 data URL of the image, or `null` if unavailable.
+
+```typescript
+const hero = await invoke<string | null>('game_hero', {
+  name: 'VALORANT',
+  steamAppid: null
+});
+if (hero) imgEl.src = hero;
+```
+
+---
+
+### `game_icon`
+
+Returns the small square icon for a game (used in clip cards and list rows).
+
+<ParamField body="name" type="string" required>
+  Canonical game name.
+</ParamField>
+<ParamField body="steam_appid" type="number | null" required>
+  Steam AppID, or `null` for non-Steam games.
+</ParamField>
+
+**Returns** `string | null` — base64 data URL of the icon, or `null` if unavailable.
+
+```typescript
+const icon = await invoke<string | null>('game_icon', {
+  name: 'Counter-Strike 2',
+  steamAppid: 730
+});
+```
+
+---
+
+## Encoder
+
+### `get_encoder`
+
+Returns the user's current hardware encoder preference.
+
+**Returns** `string` — one of `"Auto"`, `"NVENC"`, `"AMF"`, `"Quick Sync"`, or `"Software"`.
+
+```typescript
+const enc = await invoke<string>('get_encoder');
+console.log('Encoder preference:', enc);
+```
+
+---
+
+### `set_encoder`
+
+Persists the hardware encoder preference. Takes effect on the next `start_capture` or `start_replay` call.
+
+<ParamField body="enc" type="string" required>
+  Encoder preference. Must be one of `"Auto"`, `"NVENC"`, `"AMF"`, `"Quick Sync"`, or `"Software"`.
+</ParamField>
+
+**Returns** `Result<void, string>`
+
+```typescript
+await invoke<void>('set_encoder', { enc: 'NVENC' });
+```
+
+<Tip>
+  `"Auto"` lets Media Foundation select the best available hardware encoder. Use a specific vendor string only if you need to override the selection, for example to prefer AMD AMF on a system with both AMD and NVIDIA GPUs.
+</Tip>
+
+---
+
+## Notifications
+
+### `toast`
+
+Displays a brief notification in the Flashback overlay window (the always-on-top, click-through transparent window used during gameplay). The overlay window repositions itself to the top-right corner of the primary monitor on each call. The overlay is non-activatable so it never steals focus from a game.
+
+<ParamField body="text" type="string" required>
+  The notification message to display (e.g. `"Replay saved"`).
+</ParamField>
+<ParamField body="kind" type="string" required>
+  Visual style hint. Typical values: `"success"`, `"error"`, `"info"`.
+</ParamField>
+
+**Returns** `Result<void, string>`
+
+```typescript
+await invoke<void>('toast', { text: 'Replay saved!', kind: 'success' });
+```
+
+---
+
+### `dismiss_toast`
+
+Hides the overlay notification window immediately, without waiting for the auto-dismiss timer in the overlay's web content.
+
+**Returns** `void`
+
+```typescript
+await invoke<void>('dismiss_toast');
+```
+
+---
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Capture Pipeline" href="reference/capture-pipeline">
+    Deep-dive into WGC frame delivery, CFR pacing, and the Media Foundation encoder chain.
+  </Card>
+  <Card title="Audio Pipeline" href="reference/audio-pipeline">
+    How system loopback and microphone tracks are captured, encoded, and muxed.
+  </Card>
+  <Card title="Manual Recording" href="features/manual-recording">
+    User-facing guide to starting and stopping recordings.
+  </Card>
+  <Card title="Instant Replay" href="features/instant-replay">
+    User-facing guide to the instant-replay feature.
+  </Card>
+  <Card title="Encoder Configuration" href="configuration/encoder">
+    How to choose and configure the hardware encoder.
+  </Card>
+  <Card title="Editor Commands" href="reference/commands-editor">
+    Commands for editing captured clips.
+  </Card>
+</CardGroup>

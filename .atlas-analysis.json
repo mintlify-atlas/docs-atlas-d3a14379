@@ -1,0 +1,117 @@
+{
+  "projectType": "saas",
+  "projectName": "Flashback",
+  "projectDescription": "A lightweight Windows desktop app for capturing, instant-replaying, and editing gameplay clips — built with Tauri v2, Rust, and SvelteKit.",
+  "theme": "almond",
+  "primaryColor": "#040404",
+  "lightColor": "#f4f4f4",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/instant-replay",
+              "features/manual-recording",
+              "features/clip-editor",
+              "features/clip-library"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/capture-settings",
+              "configuration/hotkeys",
+              "configuration/encoder",
+              "configuration/storage"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/game-detection",
+              "guides/artwork-setup",
+              "guides/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Architecture",
+            "pages": [
+              "reference/architecture",
+              "reference/capture-pipeline",
+              "reference/audio-pipeline"
+            ]
+          },
+          {
+            "group": "Tauri Commands",
+            "pages": [
+              "reference/commands-capture",
+              "reference/commands-editor",
+              "reference/commands-library"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Instant Replay — continuously buffers the last 30 seconds to 15 minutes; save to disk with a global hotkey",
+    "Manual recording — start and stop recording on demand with a configurable hotkey",
+    "Hardware-accelerated encoding — automatically picks NVENC (NVIDIA), AMF (AMD), or Quick Sync (Intel) with software fallback",
+    "Windows Graphics Capture API — low-overhead, DRM-compatible screen and window capture",
+    "Non-destructive clip editor — trim, cut, and split segments; adjust system/mic audio mix; export without overwriting the original",
+    "Local clip library — all clips stored on disk, scanned and displayed with thumbnails, no cloud dependency",
+    "Automatic game detection — identifies the foreground game via Discord's detectable list, Steam appmanifest ACF files, and Minecraft heuristics",
+    "Game artwork — fetches hero images and icons from Steam CDN and SteamGridDB with local caching",
+    "In-process overlay toast — transparent always-on-top notification window shown when a replay is saved",
+    "System tray integration — minimizes to tray; single-instance guard brings the window back on relaunch"
+  ],
+  "publicApiSurface": [
+    "start_capture(target, fps, quality, resolution, bitrate, mic, mic_device) → Result<()>",
+    "stop_capture() → Option<String>",
+    "capture_status() → CaptureStatus { running, frames, width, height, seconds }",
+    "start_replay(target, seconds, fps, quality, resolution, bitrate, mic, mic_device) → Result<()>",
+    "stop_replay()",
+    "save_replay(source) → Option<String>",
+    "replay_active() → bool",
+    "list_monitors() → Vec<MonitorInfo>",
+    "list_audio_inputs() → Vec<AudioInput>",
+    "detect_game() → Option<DetectedGame { name, steam_appid }>",
+    "get_seen_games() → Vec<SeenGame { name, steam_appid, last_seen }>",
+    "get_disabled_games() / set_disabled_games(games)",
+    "get_encoder() / set_encoder(enc)",
+    "list_clips() → Vec<ClipInfo { id, name, path, size_bytes, modified_ms, duration_sec, source }>",
+    "clips_dir() / set_clips_dir(dir) / pick_folder()",
+    "clip_thumbnail(path) → Result<String>",
+    "capture_frame(path, time_ms) → Result<String>",
+    "prepare_clip_audio(path) → Result<ClipAudio { system, mic, sys_peaks, mic_peaks, mix_peaks }>",
+    "load_clip_edit(path) → Result<ClipEdit { segments, mixer }>",
+    "save_clip_edit(path, edit)",
+    "keyframe_times(path) → Result<Vec<f64>>",
+    "frame_times(path) → Result<Vec<f64>>",
+    "clip_fps(path) → Result<u32>",
+    "export_clip(src, dst, edit) → Result<()>  [emits export-progress events]",
+    "rename_clip(path, new_name) → Result<String>",
+    "delete_clip(path) → Result<()>",
+    "edit_dest(src) → String",
+    "game_hero(name, steam_appid) → Option<String>",
+    "game_icon(name, steam_appid) → Option<String>",
+    "toast(text, kind) / dismiss_toast()"
+  ]
+}

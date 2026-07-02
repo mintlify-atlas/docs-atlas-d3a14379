@@ -1,0 +1,154 @@
+---
+title: "Set Up Game Artwork with Steam and SteamGridDB"
+sidebarTitle: "Artwork Setup"
+description: "Configure Flashback to display game hero images and icons. Steam games work automatically; non-Steam games require a free SteamGridDB API key."
+---
+
+Flashback displays a hero banner and an icon for every game it detects. For Steam games this works out of the box — artwork is fetched directly from Steam's content delivery network using the App ID found in the local library manifest. For non-Steam games, or as a higher-quality fallback for Steam titles, Flashback can query [SteamGridDB](https://www.steamgriddb.com), a community database of game artwork. SteamGridDB requires a free API key, which you only need to configure once.
+
+## Steam games — no setup required
+
+When Flashback detects a Steam game it already knows the exact App ID from the `appmanifest_*.acf` file. It uses that ID to request artwork directly from Valve's CDN:
+
+| Image type | URL |
+|---|---|
+| Hero banner (primary) | `https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg` |
+| Hero banner (fallback) | `https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_hero.jpg` |
+| Icon (fallback without API key) | `https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg` |
+
+Flashback tries `header.jpg` first because it always includes the game's logo and is instantly recognisable. If that request fails (some older titles have no header), it falls back to `library_hero.jpg`.
+
+<Note>
+Steam CDN artwork requires no authentication. If you only play Steam games you can skip the SteamGridDB setup entirely.
+</Note>
+
+For **icons**, Flashback prefers SteamGridDB (when a key is configured) because it provides proper square icon images. Without an API key it falls back to Steam's `library_600x900.jpg` portrait cover, which is cropped to a square in the UI.
+
+## Non-Steam games — SteamGridDB setup
+
+Games detected via the Discord list (not launched through Steam) have no App ID, so Flashback cannot use the Steam CDN. Instead it searches SteamGridDB by name. This requires a free API key.
+
+<Steps>
+
+### Create a SteamGridDB account
+
+Visit [https://www.steamgriddb.com](https://www.steamgriddb.com) and sign up for a free account. An existing Steam login can be used via Steam's OpenID.
+
+### Generate your API key
+
+Go to your [API preferences page](https://www.steamgriddb.com/profile/preferences/api) and generate a new key. Copy the key — you will not be able to view it again after leaving the page, but you can always regenerate one.
+
+### Add the key to Flashback
+
+Choose either method below — Flashback checks both, preferring the environment variable.
+
+**Option A — environment variable (recommended for developer setups)**
+
+Set the `STEAMGRIDDB_API_KEY` environment variable to your key. Flashback reads it at startup on every launch.
+
+```powershell
+# PowerShell — persist for the current user
+[System.Environment]::SetEnvironmentVariable(
+    "STEAMGRIDDB_API_KEY",
+    "your_key_here",
+    "User"
+)
+```
+
+**Option B — key file (recommended for most users)**
+
+Create the file `%APPDATA%\com.flashback.app\config\steamgriddb.key` and paste your key as plain text (one key, no extra whitespace). Flashback reads this file each time it needs to fetch artwork.
+
+```
+# %APPDATA%\com.flashback.app\config\steamgriddb.key
+your_key_here
+```
+
+<Tip>
+You can open the config folder quickly by pasting `%APPDATA%\com.flashback.app\config` into the Windows Explorer address bar. Create the folder if it does not exist yet.
+</Tip>
+
+### Verify artwork is loading
+
+Launch Flashback and play (or switch to) a non-Steam game for a moment. The clip library or the game detection overlay should show the hero image within a few seconds of the first detection. If artwork does not appear, check the troubleshooting section below.
+
+</Steps>
+
+## How artwork is fetched and cached
+
+Once an image is downloaded it is written to the local cache and never fetched again for that game. Subsequent launches serve the image from disk instantly.
+
+| Detail | Value |
+|---|---|
+| Cache location | `%LOCALAPPDATA%\com.flashback.app\cache\artwork\` |
+| Cache key (Steam games) | `steam-{appid}` / `icon-steam-{appid}` |
+| Cache key (non-Steam games) | Slug of the game name / `icon-{slug}` |
+| Format returned to the UI | Base64 data URL (`data:image/jpeg;base64,…` or PNG/WebP) |
+
+<Warning>
+If you notice stale or incorrect artwork (for example after a game changes its cover art on SteamGridDB), delete the relevant file from the cache folder and restart Flashback to trigger a fresh download.
+</Warning>
+
+## SteamGridDB API endpoints used
+
+Flashback uses the following SteamGridDB v2 endpoints. All requests are authenticated with your key as a Bearer token.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /search/autocomplete/{name}` | Find a game ID by name for non-Steam titles |
+| `GET /games/steam/{appid}` | Resolve a SteamGridDB game ID from a Steam App ID |
+| `GET /heroes/game/{id}` | Fetch hero banner images for a game |
+| `GET /icons/game/{id}` | Fetch icon images for a game |
+
+When multiple results are returned for a name search, Flashback prefers an exact name match flagged as a Steam title. If no exact match exists, it falls back to the first result.
+
+## Supported image formats
+
+Flashback auto-detects the format from the downloaded bytes and constructs the correct MIME type for the data URL:
+
+| Magic bytes | Format |
+|---|---|
+| `FF D8 FF` | JPEG |
+| `89 50 4E 47` | PNG |
+| `RIFF … WEBP` | WebP |
+
+Any other format is treated as JPEG for compatibility.
+
+## Troubleshooting artwork
+
+<AccordionGroup>
+
+<Accordion title="Hero image not showing for a non-Steam game">
+Confirm that your API key is readable by Flashback. Check both the environment variable (`STEAMGRIDDB_API_KEY`) and the key file at `%APPDATA%\com.flashback.app\config\steamgriddb.key`. Make sure there are no trailing newlines, spaces, or BOM characters in the key file.
+</Accordion>
+
+<Accordion title="Wrong artwork is displayed">
+SteamGridDB's autocomplete search picks the best match by name, but an ambiguous title can return the wrong entry. Delete the cached file for that game from `%LOCALAPPDATA%\com.flashback.app\cache\artwork\` and check whether SteamGridDB itself has the correct entry for the game name Flashback is detecting.
+</Accordion>
+
+<Accordion title="Artwork is slow to appear">
+The first fetch involves one or two network requests to SteamGridDB plus one download. Subsequent loads come from the local cache. If your connection is slow, expect a short delay the first time a game is detected.
+</Accordion>
+
+<Accordion title="Steam game shows SteamGridDB artwork instead of the CDN image">
+This is intentional for icons when an API key is present — SteamGridDB provides better square icons than the Steam CDN portrait cover. For hero banners, Flashback always tries the Steam CDN first and only falls through to SteamGridDB if the CDN returns nothing.
+</Accordion>
+
+</AccordionGroup>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Game Detection" href="guides/game-detection">
+    Learn how Flashback identifies the foreground game.
+  </Card>
+  <Card title="Clip Library" href="features/clip-library">
+    See how artwork appears in the clip library.
+  </Card>
+  <Card title="Configuration: Storage" href="configuration/storage">
+    Manage clip and cache directories.
+  </Card>
+  <Card title="Troubleshooting" href="guides/troubleshooting">
+    Fix common setup and runtime problems.
+  </Card>
+</CardGroup>
