@@ -278,7 +278,7 @@ Extracts a single video frame at a specific timestamp and saves it as a PNG to t
 ```typescript
 const framePath = await invoke<string>('capture_frame', {
   path: clip.path,
-  timeMs: 4200.0
+  time_ms: 4200.0
 });
 console.log('Frame saved to:', framePath);
 ```

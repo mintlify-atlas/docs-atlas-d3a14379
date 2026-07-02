@@ -1,7 +1,7 @@
 ---
 title: "Video Capture Pipeline: WGC, D3D11, and Media Foundation"
 sidebarTitle: "Capture Pipeline"
-description: "How Flashback captures video using Windows Graphics Capture, converts frames with Direct3D 11, encodes with hardware or software Media Foundation transforms."
+description: "How Flashback captures video using Windows Graphics Capture, converts frames with D3D11, and encodes with hardware or software Media Foundation transforms."
 ---
 
 Flashback's video capture pipeline is built entirely on Windows-native APIs: **Windows Graphics Capture** (WGC) acquires frames as GPU textures, **Direct3D 11** manages the texture lifetime, a **Video Processor MFT** converts and scales the frames, and a **hardware or software H.264 encoder MFT** produces the final H.264 bitstream that `IMFSinkWriter` muxes into an MP4 container. All GPU-to-GPU copies mean the frame data rarely touches system memory.

@@ -1,5 +1,5 @@
 ---
-title: "Set Up Game Artwork with Steam and SteamGridDB"
+title: "Set Up Game Artwork in Flashback with Steam and SteamGridDB"
 sidebarTitle: "Artwork Setup"
 description: "Configure Flashback to display game hero images and icons. Steam games work automatically; non-Steam games require a free SteamGridDB API key."
 ---
@@ -57,15 +57,15 @@ Set the `STEAMGRIDDB_API_KEY` environment variable to your key. Flashback reads 
 
 **Option B — key file (recommended for most users)**
 
-Create the file `%APPDATA%\com.flashback.app\config\steamgriddb.key` and paste your key as plain text (one key, no extra whitespace). Flashback reads this file each time it needs to fetch artwork.
+Create the file `%APPDATA%\com.flashback.app\steamgriddb.key` and paste your key as plain text (one key, no extra whitespace). Flashback reads this file each time it needs to fetch artwork.
 
 ```
-# %APPDATA%\com.flashback.app\config\steamgriddb.key
+# %APPDATA%\com.flashback.app\steamgriddb.key
 your_key_here
 ```
 
 <Tip>
-You can open the config folder quickly by pasting `%APPDATA%\com.flashback.app\config` into the Windows Explorer address bar. Create the folder if it does not exist yet.
+You can open the config folder quickly by pasting `%APPDATA%\com.flashback.app` into the Windows Explorer address bar. Create the folder if it does not exist yet.
 </Tip>
 
 ### Verify artwork is loading
@@ -80,7 +80,7 @@ Once an image is downloaded it is written to the local cache and never fetched a
 
 | Detail | Value |
 |---|---|
-| Cache location | `%LOCALAPPDATA%\com.flashback.app\cache\artwork\` |
+| Cache location | `%LOCALAPPDATA%\com.flashback.app\artwork\` |
 | Cache key (Steam games) | `steam-{appid}` / `icon-steam-{appid}` |
 | Cache key (non-Steam games) | Slug of the game name / `icon-{slug}` |
 | Format returned to the UI | Base64 data URL (`data:image/jpeg;base64,…` or PNG/WebP) |
@@ -119,11 +119,11 @@ Any other format is treated as JPEG for compatibility.
 <AccordionGroup>
 
 <Accordion title="Hero image not showing for a non-Steam game">
-Confirm that your API key is readable by Flashback. Check both the environment variable (`STEAMGRIDDB_API_KEY`) and the key file at `%APPDATA%\com.flashback.app\config\steamgriddb.key`. Make sure there are no trailing newlines, spaces, or BOM characters in the key file.
+Confirm that your API key is readable by Flashback. Check both the environment variable (`STEAMGRIDDB_API_KEY`) and the key file at `%APPDATA%\com.flashback.app\steamgriddb.key`. Make sure there are no trailing newlines, spaces, or BOM characters in the key file.
 </Accordion>
 
 <Accordion title="Wrong artwork is displayed">
-SteamGridDB's autocomplete search picks the best match by name, but an ambiguous title can return the wrong entry. Delete the cached file for that game from `%LOCALAPPDATA%\com.flashback.app\cache\artwork\` and check whether SteamGridDB itself has the correct entry for the game name Flashback is detecting.
+SteamGridDB's autocomplete search picks the best match by name, but an ambiguous title can return the wrong entry. Delete the cached file for that game from `%LOCALAPPDATA%\com.flashback.app\artwork\` and check whether SteamGridDB itself has the correct entry for the game name Flashback is detecting.
 </Accordion>
 
 <Accordion title="Artwork is slow to appear">

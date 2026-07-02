@@ -139,7 +139,7 @@ Renames an MP4 clip and any associated sidecar files (`.clip.json`, `.edit.json`
 ```typescript
 const newPath = await invoke<string>('rename_clip', {
   path: 'C:\\Users\\Alice\\Videos\\Flashback\\Clips\\old_name.mp4',
-  newName: 'epic_clutch'
+  new_name: 'epic_clutch'
 });
 console.log('Renamed to:', newPath);
 // → "C:\Users\Alice\Videos\Flashback\Clips\epic_clutch.mp4"

@@ -1,5 +1,5 @@
 ---
-title: "Clip Editor: Trim, Cut, and Export Gameplay Clips"
+title: "Clip Editor: Trim, Cut, and Export Your Gameplay Clips"
 sidebarTitle: "Clip Editor"
 description: "Flashback's non-destructive clip editor lets you trim, cut segments, adjust audio mixing, and export clips without modifying the original recording."
 ---
@@ -20,12 +20,12 @@ The editor timeline represents the clip as one or more **segments** — contiguo
 
 Each segment has:
 
-| Property | Description |
-|----------|-------------|
-| `startMs` / `endMs` | The portion of source footage included in this segment |
-| `posMs` | Where this segment sits on the editor timeline (its left edge) |
-| `boundStartMs` / `boundEndMs` | The maximum range the segment can expand to (set when it is created by a cut) |
-| `disabled` | Whether the segment is muted from playback and export |
+| Property | Type | Description |
+|----------|------|-------------|
+| `start_ms` / `end_ms` | `f64` | The portion of source footage included in this segment |
+| `pos_ms` | `Option<f64>` | Where this segment sits on the editor timeline (its left edge) |
+| `bound_start_ms` / `bound_end_ms` | `Option<f64>` | The maximum range the segment can expand to (set when it is created by a cut) |
+| `disabled` | `Option<bool>` | Whether the segment is muted from playback and export |
 
 The output of an export is the **concatenation of all active segments**, in timeline order, with no gaps between them — even if segments are spaced apart on the timeline.
 

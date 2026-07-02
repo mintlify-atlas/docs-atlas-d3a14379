@@ -1,14 +1,14 @@
 ---
-title: "Capture Settings: Resolution, FPS, and Quality"
+title: "Capture Settings: Resolution, FPS, Quality, and Mic"
 sidebarTitle: "Capture Settings"
-description: "Configure Flashback's video capture quality including output resolution, frame rate, quality preset, and microphone input. All settings apply to both recording and replay."
+description: "Configure Flashback's output resolution, frame rate, quality preset, and microphone. Settings apply to manual recordings and the instant replay buffer."
 ---
 
 Flashback gives you precise control over how your gameplay footage is captured. Every option you configure — resolution, frame rate, quality preset, microphone — applies equally to both manual recordings and the instant replay buffer, so you never need to tune them separately. Settings are stored in `localStorage` and take effect immediately the next time a recording or replay session starts.
 
 ## Opening Capture Settings
 
-Navigate to **Settings → Capture** from the Flashback sidebar. All capture options are grouped in that panel.
+Navigate to **Settings → Captura** from the Flashback sidebar. All capture options are grouped in that panel.
 
 ## Resolution
 
@@ -46,22 +46,22 @@ Capturing at 120 or 240 fps only benefits you if your game and monitor actually 
 
 Quality controls the **bits-per-pixel-per-frame factor** used to compute the video bitrate. The actual bitrate formula is:
 
-```
+```text
 bitrate = width × height × fps × qualityFactor   (minimum 1 Mbps)
 ```
 
 The table below shows approximate bitrates at 1080p60, which is the most common configuration.
 
-| Preset | Quality key | Factor | Approx. bitrate @ 1080p60 |
-|--------|-------------|--------|---------------------------|
-| Low    | `low`       | 0.15   | ~19 Mbps |
-| Medium | `normal`    | 0.27   | ~34 Mbps |
-| **High** | **`high`** | **0.40** | **~50 Mbps — Default** |
-| Very High | `veryhigh` | 0.72 | ~90 Mbps |
-| Ultra  | `ultra`     | 1.05   | ~130 Mbps |
+| Label (UI) | Quality key | Factor | Approx. bitrate @ 1080p60 |
+|------------|-------------|--------|---------------------------|
+| Bajo       | `low`       | 0.15   | ~19 Mbps |
+| Medio      | `normal`    | 0.27   | ~34 Mbps |
+| **Alto**   | **`high`**  | **0.40** | **~50 Mbps — Default** |
+| Muy alta   | `veryhigh`  | 0.72   | ~90 Mbps |
+| Ultra      | `ultra`     | 1.05   | ~130 Mbps |
 
 <Info>
-Bitrate scales automatically with your resolution and FPS choices. Selecting Very High at 720p30 uses far less space than Very High at 1080p60.
+Bitrate scales automatically with your resolution and FPS choices. Selecting **Muy alta** at 720p30 uses far less space than **Muy alta** at 1080p60.
 </Info>
 
 <Warning>
@@ -73,7 +73,7 @@ Ultra quality at 4K60 can exceed 500 Mbps. Make sure your storage drive has suff
 Flashback can mix a microphone track directly into the clip. This is useful for commentary, voice chat, or any audio you want permanently embedded alongside the game footage.
 
 - **Mic toggle** — enables or disables microphone capture entirely.
-- **Device selection** — when enabled, a dropdown lists all audio input devices detected by the system (populated via `list_audio_inputs()`). Choose the device you want to record.
+- **Device selection** — when enabled, a dropdown lists all audio input devices detected by the system (populated via `list_audio_inputs()`). Choose the device you want to record. The selected device ID is persisted in `localStorage` under the key `flashback.capture.micDevice`.
 
 <Note>
 Microphone audio is mixed into the clip at capture time. There is no separate mic track in the exported file.

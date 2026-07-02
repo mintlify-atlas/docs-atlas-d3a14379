@@ -121,7 +121,7 @@ await invoke<void>('start_capture', {
   resolution: 1080,
   bitrate: 50_000_000,
   mic: true,
-  micDevice: '{0.0.1.00000000}.{...}' // from list_audio_inputs()
+  mic_device: '{0.0.1.00000000}.{...}' // from list_audio_inputs()
 });
 ```
 
@@ -223,7 +223,7 @@ await invoke<void>('start_replay', {
   resolution: 1080,
   bitrate: 50_000_000,
   mic: false,
-  micDevice: ''
+  mic_device: ''
 });
 ```
 
@@ -381,7 +381,7 @@ Returns the hero / banner image for a game (the wide banner used on Steam store 
 ```typescript
 const hero = await invoke<string | null>('game_hero', {
   name: 'VALORANT',
-  steamAppid: null
+  steam_appid: null
 });
 if (hero) imgEl.src = hero;
 ```
@@ -404,7 +404,7 @@ Returns the small square icon for a game (used in clip cards and list rows).
 ```typescript
 const icon = await invoke<string | null>('game_icon', {
   name: 'Counter-Strike 2',
-  steamAppid: 730
+  steam_appid: 730
 });
 ```
 

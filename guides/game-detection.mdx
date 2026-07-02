@@ -1,5 +1,5 @@
 ---
-title: "How Flashback Detects Your Active Game"
+title: "How Flashback Detects Your Active Game Automatically"
 sidebarTitle: "Game Detection"
 description: "Flashback automatically identifies the foreground game using Discord's detectable list, Steam library manifests, and Minecraft-specific heuristics."
 ---
@@ -45,7 +45,7 @@ If the game window loses focus (you alt-tab to a browser, for example) but its p
 The list lives at `https://discord.com/api/v9/applications/detectable` and is fetched once, then cached locally at:
 
 ```
-%LOCALAPPDATA%\com.flashback.app\cache\detectable.json
+%LOCALAPPDATA%\com.flashback.app\detectable.json
 ```
 
 The cache is considered fresh for **7 days**. If a network fetch fails and a stale cache file exists, Flashback falls back to that file automatically so detection keeps working offline.
@@ -95,7 +95,7 @@ When a clip is saved, the detected game name is embedded as source metadata insi
 
 ## Seen games and disabling detection
 
-Flashback records every game it has successfully detected in a `seen_games` list persisted in its settings file (`%APPDATA%\com.flashback.app\data\settings.json`). The list is sorted by most recently seen and is used to populate the game filter in the clip library.
+Flashback records every game it has successfully detected in a `seen_games` list persisted in its settings file (`%APPDATA%\com.flashback.app\settings.json`). The list is sorted by most recently seen and is used to populate the game filter in the clip library.
 
 You can disable detection for a specific game if you do not want Flashback to tag clips with it. Disabled games are stored in `disabled_games` inside the same settings file and can be toggled from the application settings.
 

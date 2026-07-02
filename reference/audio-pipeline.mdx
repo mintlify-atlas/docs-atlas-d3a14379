@@ -1,5 +1,5 @@
 ---
-title: "Audio Capture Pipeline: WASAPI and AAC Encoding"
+title: "Audio Capture Pipeline: WASAPI, PCM, and AAC Encoding"
 sidebarTitle: "Audio Pipeline"
 description: "How Flashback captures system audio and microphone input via WASAPI, converts and downmixes PCM, and encodes to AAC using Media Foundation transforms."
 ---
@@ -23,7 +23,7 @@ pub enum TrackKind {
 
 pub enum Encoding {
     Pcm,          // raw PCM16 delivered to the sink (manual recording)
-    Aac(u32),     // bitrate in bytes/sec; encoded in-thread (Instant Replay)
+    Aac(u32),     // bitrate in bits/sec; encoded in-thread (Instant Replay)
 }
 ```
 
@@ -83,7 +83,7 @@ while !stop.load(Ordering::SeqCst) {
 }
 ```
 
-A 20-second buffer is declared on the `IAudioClient` (200 ms in 100-ns units: `20_000_000`) so that occasional thread scheduling delays never cause the capture client to lose packets.
+A 2-second buffer is declared on the `IAudioClient` (`20_000_000` in 100-ns units) so that occasional thread scheduling delays never cause the capture client to lose packets.
 
 ## Float-to-PCM16 Conversion
 
